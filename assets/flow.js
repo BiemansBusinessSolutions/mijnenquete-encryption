@@ -183,10 +183,22 @@
       return { map: map, order: order };
     }
 
+    /**
+     * Whether split i's "no answer" goes to the end while no answer does, and something else is
+     * there to join: then it is drawn as a lane that ends, and it does not make the end the join
+     * (which would pull every question after the split into its lanes).
+     */
+    function skipsToEnd(tg) {
+      return tg.order.length > 1 && tg.map[n] !== undefined && !tg.map[n].length;
+    }
+    function joinTargets(tg) {
+      return skipsToEnd(tg) ? tg.order.filter(function (t) { return t !== n; }) : tg.order;
+    }
+
     // Immediate post-dominators over the forward graph: every edge goes up, so walk from the end.
     var ipdom = new Array(n + 1);
     for (var i = n - 1; i >= 0; i--) {
-      var succ = isSplit(i) ? targetsOf(i).order : [ok(links[i].next, i)];
+      var succ = isSplit(i) ? joinTargets(targetsOf(i)) : [ok(links[i].next, i)];
       var d = succ[0];
       for (var k = 1; k < succ.length; k++) {
         var b = succ[k];
@@ -220,7 +232,8 @@
       var join = ipdom[s];
       // The part of the post-dominator tree between the targets and the join: lanes are its branches.
       var children = {};
-      tg.order.forEach(function (t) {
+      var ends = skipsToEnd(tg) && join !== n;
+      joinTargets(tg).forEach(function (t) {
         for (var x = t; x !== join; x = ipdom[x]) {
           var p = ipdom[x];
           children[p] = children[p] || [];
@@ -262,7 +275,9 @@
         });
       }
 
-      return { split: s, lanes: lanesAt(join), join: join };
+      var lanes = lanesAt(join);
+      if (ends) lanes.push({ answers: [], seq: [], jump: n });
+      return { split: s, lanes: lanes, join: join };
     }
 
     var out = n ? seqFrom(0, n).seq : [];
