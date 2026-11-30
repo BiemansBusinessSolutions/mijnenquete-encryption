@@ -155,7 +155,9 @@
    *   Seq  = Item[]
    *   Item = {q: index} | {split: index, lanes: Lane[], join: index|n}
    *   Lane = {answers: number[] (choice indexes, [] for the no-answer lane), seq: Seq, jump: index|n|null}
-   * A split's join is its immediate post-dominator (n is the end). There is one lane per distinct
+   * A split's join is its immediate post-dominator (n is the end), except that routes meeting the
+   * others only at the end do not make the end the join: they are lanes of their own that end
+   * (jump n), and the join is where the other routes meet (see the ipdom loop). There is one lane per distinct
    * target; a lane whose target is the join has an empty seq, drawn as a straight line. Lanes that
    * meet at d before the join become one lane holding a nested block {split: same split, join: d},
    * followed by the questions from d to the join. Nothing is drawn twice: a lane that reaches a
@@ -183,37 +185,66 @@
       return { map: map, order: order };
     }
 
-    /**
-     * Whether split i's "no answer" goes to the end while no answer does, and something else is
-     * there to join: then it is drawn as a lane that ends, and it does not make the end the join
-     * (which would pull every question after the split into its lanes).
-     */
-    function skipsToEnd(tg) {
-      return tg.order.length > 1 && tg.map[n] !== undefined && !tg.map[n].length;
-    }
-    function joinTargets(tg) {
-      return skipsToEnd(tg) ? tg.order.filter(function (t) { return t !== n; }) : tg.order;
-    }
-
-    // Immediate post-dominators over the forward graph: every edge goes up, so walk from the end.
-    var ipdom = new Array(n + 1);
-    for (var i = n - 1; i >= 0; i--) {
-      var succ = isSplit(i) ? joinTargets(targetsOf(i)) : [ok(links[i].next, i)];
-      var d = succ[0];
-      for (var k = 1; k < succ.length; k++) {
-        var b = succ[k];
+    /** Where targets ts first all meet on the post-dominator tree built so far (n: only at the end). */
+    function meet(ts) {
+      var d = ts[0];
+      for (var k = 1; k < ts.length; k++) {
+        var b = ts[k];
         while (d !== b) { if (d < b) d = ipdom[d]; else b = ipdom[b]; }
       }
+      return d;
+    }
+    /** Whether the way on from t passes x. */
+    function passes(t, x) {
+      while (t < x) t = ipdom[t];
+      return t === x;
+    }
+
+    /*
+     * Post-dominators over the forward graph: every edge goes up, so walk from the end. A split's
+     * join is where its routes meet, but routes that only meet the others at the end would make the
+     * end the join and pull every question after the split into its lanes. So when they meet only at
+     * the end, the join is where most of them meet (the earliest such place), and the others are
+     * routes that end: ending[i] lists their targets. "No answer" sent straight to the end, while no
+     * answer goes there, is always one of those.
+     */
+    var ipdom = new Array(n + 1);
+    var ending = {};
+    for (var i = n - 1; i >= 0; i--) {
+      if (!isSplit(i)) { ipdom[i] = ok(links[i].next, i); continue; }
+      var tg = targetsOf(i);
+      var ends = [];
+      var succ = tg.order;
+      if (succ.length > 1 && tg.map[n] !== undefined && !tg.map[n].length) {
+        ends.push(n);
+        succ = succ.filter(function (t) { return t !== n; });
+      }
+      var d = meet(succ);
+      if (d === n && succ.length > 1) {
+        var count = {};
+        var best = n;
+        succ.forEach(function (t) { for (var x = t; x < n; x = ipdom[x]) count[x] = (count[x] || 0) + 1; });
+        Object.keys(count).forEach(function (key) {
+          var x = Number(key);
+          if (count[x] >= 2 && (best === n || count[x] > count[best] || (count[x] === count[best] && x < best))) best = x;
+        });
+        if (best < n) {
+          succ.forEach(function (t) { if (!passes(t, best)) ends.push(t); });
+          d = best;
+        }
+      }
       ipdom[i] = d;
+      if (d < n && ends.length) ending[i] = ends;
     }
 
     var placed = {};
+    var reserved = {}; // drawn later on the way on from a join: a lane that ends stops before it
 
     /** Lays out from cur along the post-dominator chain up to stop; a drawn question ends it in a jump. */
     function seqFrom(cur, stop) {
       var seq = [];
       while (cur !== stop) {
-        if (placed[cur]) return { seq: seq, jump: cur };
+        if (placed[cur] || reserved[cur]) return { seq: seq, jump: cur };
         placed[cur] = true;
         if (isSplit(cur)) {
           var blk = block(cur);
@@ -232,8 +263,8 @@
       var join = ipdom[s];
       // The part of the post-dominator tree between the targets and the join: lanes are its branches.
       var children = {};
-      var ends = skipsToEnd(tg) && join !== n;
-      joinTargets(tg).forEach(function (t) {
+      var ends = ending[s] || [];
+      tg.order.filter(function (t) { return ends.indexOf(t) < 0; }).forEach(function (t) {
         for (var x = t; x !== join; x = ipdom[x]) {
           var p = ipdom[x];
           children[p] = children[p] || [];
@@ -275,8 +306,17 @@
         });
       }
 
+      // The routes that end: their questions in their own lane, which ends at the end. The way on
+      // from the join is drawn below the split, so a route that reaches it stops there with a jump.
       var lanes = lanesAt(join);
-      if (ends) lanes.push({ answers: [], seq: [], jump: n });
+      var held = [];
+      for (var x = join; x < n; x = ipdom[x]) if (!reserved[x]) { reserved[x] = true; held.push(x); }
+      lanes = lanes.concat(ends.map(function (t) {
+        var one = t < n ? seqFrom(t, n) : { seq: [], jump: null };
+        return { answers: answersOf([t]), seq: one.seq, jump: one.jump != null ? one.jump : n };
+      }));
+      held.forEach(function (y) { delete reserved[y]; });
+      lanes.sort(function (p, q) { return key(p.answers) - key(q.answers); });
       return { split: s, lanes: lanes, join: join };
     }
 
