@@ -5,9 +5,12 @@ $n = 0;
 $links = flow_links($questions);
 $branching = false;
 foreach ($links as $i => $l) if ($l['routes'] !== null || $l['next'] !== $i + 1) $branching = true;
+// The builder's preview (page_survey_preview): answers are checked in the browser and never sealed or sent.
+$preview = !empty($preview);
+$sealed = $encrypted && !$preview;
 ?>
 <article class="survey">
-  <?php if ($isOwner && $survey['status'] === 'draft'): ?>
+  <?php if ($preview): require __DIR__ . '/_preview-note.php'; elseif ($isOwner && $survey['status'] === 'draft'): ?>
   <p class="preview-note"><?= e(t('Dit is een voorbeeld. Alleen jij ziet deze pagina tot je de enquête publiceert.')) ?> <a href="/enquetes/<?= $survey['public_id'] ?>"><?= e(t('Terug naar bewerken')) ?></a></p>
   <?php endif ?>
 
@@ -24,7 +27,7 @@ foreach ($links as $i => $l) if ($l['routes'] !== null || $l['next'] !== $i + 1)
   </div>
   <?php endif ?>
 
-  <?php if ($encrypted): ?>
+  <?php if ($sealed): ?>
   <div id="encryption-unavailable" class="notice notice-error" role="status">
     <h2><?= e(t('Eerst op slot, dan versturen')) ?></h2>
     <?php if ($publicKey === null): ?>
@@ -37,8 +40,13 @@ foreach ($links as $i => $l) if ($l['routes'] !== null || $l['next'] !== $i + 1)
   </div>
   <?php endif ?>
 
-  <form method="post" action="<?= e($action) ?>" novalidate<?= $encrypted ? ' data-encrypted="true" hidden' : '' ?>>
-    <?php if ($encrypted): ?><fieldset class="survey-fields" data-encrypted-fields disabled><?php endif ?>
+  <?php if ($preview && $encrypted): ?>
+  <noscript><p class="notice notice-error"><?= e(t('In je browser staat JavaScript uit. Zet het aan in de instellingen van je browser en laad deze pagina opnieuw.')) ?></p></noscript>
+  <?php endif ?>
+  <form method="post" action="<?= e($action) ?>" novalidate<?= $sealed ? ' data-encrypted="true" hidden' : '' ?><?= $preview ? ' data-preview' : '' ?>>
+    <?php if ($sealed): ?><fieldset class="survey-fields" data-encrypted-fields disabled><?php endif ?>
+    <?php /* An encrypted survey's preview needs scripts like the survey itself, so its answers are never posted readable. */ ?>
+    <?php if ($preview && $encrypted): ?><fieldset class="survey-fields" data-preview-fields disabled><?php endif ?>
     <?php if ($unlock): ?><input type="hidden" name="k" value="<?= e($unlock) ?>"><?php endif ?>
     <?php if ($branching): ?><noscript><p class="hint"><?= e(t('Sommige vragen gelden misschien niet voor jou. Sla die gerust over.')) ?></p></noscript><?php endif ?>
     <ol class="survey-questions">
@@ -121,9 +129,10 @@ foreach ($links as $i => $l) if ($l['routes'] !== null || $l['next'] !== $i + 1)
 
     <div class="survey-send">
       <button class="btn btn-red btn-l" type="submit" data-sending="<?= e(t('Versturen…')) ?>"><?= e(t('Antwoorden versturen')) ?></button>
-      <p class="hint"><?= e($encrypted
-          ? t('Je antwoorden worden op dit apparaat versleuteld en alleen {name} kan ze openen. Na het versturen onthoudt deze browser met één cookie dat je hebt geantwoord. Geen tracking.', ['name' => $owner['display_name']])
-          : t('Je antwoorden gaan naar {name}. Na het versturen onthoudt deze browser met één cookie dat je hebt geantwoord. Geen tracking.', ['name' => $owner['display_name']])) ?></p>
+      <p class="hint"><?= e($preview
+          ? t('Dit is een voorbeeld: je antwoorden worden niet verstuurd of bewaard.')
+          : ($encrypted ? t('Je antwoorden worden op dit apparaat versleuteld en alleen {name} kan ze openen. Na het versturen onthoudt deze browser met één cookie dat je hebt geantwoord. Geen tracking.', ['name' => $owner['display_name']])
+          : t('Je antwoorden gaan naar {name}. Na het versturen onthoudt deze browser met één cookie dat je hebt geantwoord. Geen tracking.', ['name' => $owner['display_name']]))) ?></p>
     </div>
     <?php if ($encrypted): ?></fieldset><?php endif ?>
   </form>
@@ -131,7 +140,17 @@ foreach ($links as $i => $l) if ($l['routes'] !== null || $l['next'] !== $i + 1)
   <script type="application/json" id="flow"><?= json_block(['questions' => flow_questions($questions), 'links' => $links,
       't' => js_texts(['Er is één vraag bijgekomen', 'Er zijn {n} vragen bijgekomen'])]) ?></script>
   <?php endif ?>
-  <?php if ($encrypted && $publicKey !== null):
+  <?php if ($preview):
+    // What survey.js needs to check the answers in the browser, the same way the survey does before it seals them.
+    $checkQuestions = array_map(fn($f, $q) => $f + ['min' => (int)($q['options']['min'] ?? 1), 'max' => (int)($q['options']['max'] ?? 10)],
+        flow_questions($questions), array_values($questions)); ?>
+  <script type="application/json" id="preview"><?= json_block(['questions' => $checkQuestions] + ($branching ? ['links' => $links] : []) + ['t' => js_texts([
+      'Je hebt nog niets ingevuld.', 'Kies een geldige datum.', 'Vul een geldig e-mailadres in, zoals naam@voorbeeld.nl.', 'Deze vraag is verplicht.',
+      'Nog niet verstuurd. Eén vraag heeft je aandacht nodig.', 'Nog niet verstuurd. {n} vragen hebben je aandacht nodig.',
+      'Er is één vraag bijgekomen', 'Er zijn {n} vragen bijgekomen',
+  ])]) ?></script>
+  <?php endif ?>
+  <?php if ($sealed && $publicKey !== null):
     // What survey.js needs to check and seal the answers in the browser (src/e2e.php describes the format).
     // Links only for a survey that branches, so survey.js leaves the others exactly as they were.
     $sealQuestions = array_map(fn($f, $q) => $f + ['min' => (int)($q['options']['min'] ?? 1), 'max' => (int)($q['options']['max'] ?? 10)],

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "sourceRevision": "072e19a427b94566dd3c38f56491b62fb2ada357",
+  "sourceRevision": "d7c442fb9d5c11f6b76a357ca9f7cb4203f5bc9f",
   "preview": false,
   "files": {
     ".gitattributes": "8b9c3028d6467ff3be7c793141927841d70f47f52d0590677438f488ca154992",
@@ -8,7 +8,7 @@
     "assets/flow.js": "291d1553f0bcbc1bad8150759fe75f51e26f85a2e6ca12254906ee3dc02f7719",
     "assets/password.js": "11543c2d7972fe61af5b953d3368d2ad1044b676948bbf0eb5767358120cf952",
     "assets/survey-collect.js": "9be7c5c3778a1d46399035777fa6334bcdf0def06cfcb91a7809164f5615d980",
-    "assets/survey.js": "b3e62536a9597980f253841545636bb1c5674d06d3e025c78a86b360ec9af23b",
+    "assets/survey.js": "ec0e25e57be0a9b29cb710158d19b0aa0b89dc62d2ff094a9be04b4b8a82fe7c",
     "assets/vault.js": "9bd85e648627ee2a944104d9229720d3b92b57c915cd616ae3a4b1a02be94a43",
     "LICENSE": "b56d897e78d7ebc573247fcff8ab2cb05d2416b569851184b18995c2346f45a2",
     "PROTOCOL.md": "707b5c22816a32b2fa9bf918c110e6fb930aa55979c15b6a5e92dbcd82c500cf",
@@ -17,7 +17,7 @@
     "src/e2e.php": "c9631a753089da1f1904365921552ee8831b6879de21f7517c0ad7ac9c40e04a",
     "src/pages/encryption.php": "b39dadb8924d2143166a1d2235a3697eb867a517a7d226a8344efdbafc43c0c4",
     "src/respond.php": "337126400d54a1f45e5d49be9db590bd7c3926f78e81188e59cee02760d9ad9e",
-    "src/views/survey.php": "716faa18d6b22c668be9c645bcee567dd0dbacfdf314159d7dd694d0d3777bd8",
+    "src/views/survey.php": "d62711d1b8659daa7869fbe6eb5a5dab5fe54443ede33465bc0caf89d9779776",
     "tests/encryption.test.cjs": "b7a9dbba5ccedaf3fd7a9dde171d488f9568d8c83b22cdd1abdceecdef2ccac7",
     "tests/survey-collect.test.cjs": "6a99e49bc97bef49529c81a266e6e98ae5c9aa9edfd50f80292e707c7fe7b1e2"
   }

@@ -29,7 +29,23 @@
   const label = button.textContent;
   const busy = (on) => { button.disabled = on; button.textContent = on ? (button.dataset.sending || label) : label; };
 
-  if (form.dataset.encrypted !== 'true') {
+  if (form.dataset.preview !== undefined) {
+    // The builder's preview: the same checks as the survey, then the thanks page. The answers never leave this page.
+    const block = document.getElementById('preview');
+    if (block && S) {
+      seal = JSON.parse(block.textContent); // only for the checks and T(); nothing is sealed
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const [answers, errors] = S.collect(seal, new FormData(form));
+        if (!Object.keys(errors).length && !Object.keys(answers).length) errors[0] = T('Je hebt nog niets ingevuld.');
+        if (Object.keys(errors).length) { showErrors(errors); return; }
+        busy(true);
+        location.href = form.action + '?verstuurd=1';
+      });
+      const fields = form.querySelector('[data-preview-fields]');
+      if (fields) fields.disabled = false;
+    }
+  } else if (form.dataset.encrypted !== 'true') {
     // One submit per click: a second tap on a slow connection would otherwise count twice.
     form.addEventListener('submit', () => setTimeout(() => busy(true), 0));
   } else {
