@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "sourceRevision": "56b6343ed07d116773802cae8574494ce0d8c5e0",
+  "sourceRevision": "353d92481beb80da1232b4068e7aa7471986aeaa",
   "preview": false,
   "files": {
     ".gitattributes": "8b9c3028d6467ff3be7c793141927841d70f47f52d0590677438f488ca154992",
@@ -16,7 +16,7 @@
     "SECURITY.md": "83675e7103bcd28c9eb4829725b7f8c15e0410279d9eea013b6fdbb22bdf18f9",
     "src/e2e.php": "c9631a753089da1f1904365921552ee8831b6879de21f7517c0ad7ac9c40e04a",
     "src/pages/encryption.php": "b39dadb8924d2143166a1d2235a3697eb867a517a7d226a8344efdbafc43c0c4",
-    "src/respond.php": "8655de55d8c64627b707471a5c9eb7d8569df681eb55a99ce0af9fc54347cbff",
+    "src/respond.php": "8abfbdabd488615f39b08482db29a1d2f9b68070c71800badc5518d9a4985b5b",
     "src/views/survey.php": "d62711d1b8659daa7869fbe6eb5a5dab5fe54443ede33465bc0caf89d9779776",
     "tests/encryption.test.cjs": "b7a9dbba5ccedaf3fd7a9dde171d488f9568d8c83b22cdd1abdceecdef2ccac7",
     "tests/survey-collect.test.cjs": "6a99e49bc97bef49529c81a266e6e98ae5c9aa9edfd50f80292e707c7fe7b1e2"

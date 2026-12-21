@@ -475,7 +475,9 @@ function show_survey(array $survey, array $owner): never
             ? t('Een enquête van {name} op Mijn Enquête.', ['name' => $owner['display_name']]) : $survey['description'],
         'owner' => $owner, 'isOwner' => $isOwner, 'ownerEmail' => (int)($owner['show_email'] ?? 0) === 1 ? mask_email($owner['email']) : '',
         'readers' => readers_sentence((string)$owner['display_name'], array_column(survey_readers((int)$survey['id']), 'name'), $encrypted),
-        'action' => survey_path($survey, $owner['username']), 'unlock' => null];
+        'action' => survey_path($survey, $owner['username']), 'unlock' => null,
+        // Every survey has a small "report" link at the bottom (src/pages/moderation.php); not for its own maker.
+        'report' => $isOwner || $survey['status'] === 'draft' ? null : '/melden?enquete=' . $survey['public_id']];
 
     if ($survey['status'] === 'closed') view('survey-closed', $base, 'survey');
     // Premium features without a subscription: no answers (GET and POST), until the owner fixes it.
