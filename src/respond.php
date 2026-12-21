@@ -473,7 +473,7 @@ function show_survey(array $survey, array $owner): never
     $base = ['title' => $locked ? gate_title(survey_password($survey) !== null, $byEmail) : $survey['title'], 'survey' => $survey, 'encrypted' => $encrypted,
         'description' => $locked || $survey['description'] === ''
             ? t('Een enquête van {name} op Mijn Enquête.', ['name' => $owner['display_name']]) : $survey['description'],
-        'owner' => $owner, 'isOwner' => $isOwner, 'ownerEmail' => mask_email($owner['email']),
+        'owner' => $owner, 'isOwner' => $isOwner, 'ownerEmail' => (int)($owner['show_email'] ?? 0) === 1 ? mask_email($owner['email']) : '',
         'readers' => readers_sentence((string)$owner['display_name'], array_column(survey_readers((int)$survey['id']), 'name'), $encrypted),
         'action' => survey_path($survey, $owner['username']), 'unlock' => null];
 
