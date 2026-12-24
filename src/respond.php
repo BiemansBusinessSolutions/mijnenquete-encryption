@@ -544,6 +544,7 @@ function show_survey(array $survey, array $owner): never
                 store_with_claim(fn() => store_sealed_response((int)$survey['id'], trim($_POST['sealed']), $ownerKey['id'], $copies),
                     function () use ($survey, $emailHash) { if ($emailHash !== null) release_email_answer($survey, $emailHash); });
                 note_response_activity($survey, $device, $isOwner);
+                webhooks_note($survey);
                 $next = after_answer_url($base['action'], $base['unlock'], $emailHash !== null);
                 if ($next === null) view('survey-thanks', $base, 'survey');
                 redirect($next);
@@ -561,6 +562,7 @@ function show_survey(array $survey, array $owner): never
                 store_with_claim(fn() => store_response((int)$survey['id'], $answers, $skipped),
                     function () use ($survey, $emailHash) { if ($emailHash !== null) release_email_answer($survey, $emailHash); });
                 note_response_activity($survey, $device, $isOwner);
+                webhooks_note($survey);
                 $next = after_answer_url($base['action'], $base['unlock'], $emailHash !== null);
                 if ($next === null) view('survey-thanks', $base, 'survey');
                 redirect($next);

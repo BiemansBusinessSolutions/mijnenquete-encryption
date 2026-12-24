@@ -15,6 +15,7 @@ $sealed = $encrypted && !$preview;
   <?php endif ?>
 
   <header class="survey-head">
+    <?= org_logo() ?>
     <h1><?= e($survey['title']) ?></h1>
     <?php if ($survey['description'] !== ''): ?><p class="survey-intro"><?= nl2br(e($survey['description'])) ?></p><?php endif ?>
     <?php require __DIR__ . '/_survey-owner.php' ?>
@@ -131,8 +132,9 @@ $sealed = $encrypted && !$preview;
       <button class="btn btn-red btn-l" type="submit" data-sending="<?= e(t('Versturen…')) ?>"><?= e(t('Antwoorden versturen')) ?></button>
       <p class="hint"><?= e($preview
           ? t('Dit is een voorbeeld: je antwoorden worden niet verstuurd of bewaard.')
+          : ($encrypted && current_org() ? t('Je antwoorden worden op dit apparaat versleuteld en {name} kan ze openen. Na het versturen onthoudt deze browser met één cookie dat je hebt geantwoord. Geen tracking.', ['name' => $owner['display_name']])
           : ($encrypted ? t('Je antwoorden worden op dit apparaat versleuteld en alleen {name} kan ze openen. Na het versturen onthoudt deze browser met één cookie dat je hebt geantwoord. Geen tracking.', ['name' => $owner['display_name']])
-          : t('Je antwoorden gaan naar {name}. Na het versturen onthoudt deze browser met één cookie dat je hebt geantwoord. Geen tracking.', ['name' => $owner['display_name']]))) ?></p>
+          : t('Je antwoorden gaan naar {name}. Na het versturen onthoudt deze browser met één cookie dat je hebt geantwoord. Geen tracking.', ['name' => $owner['display_name']])))) ?><?= current_org() ? ' ' . e(t('Dit is een enquête van {name}. Een eigenaar of beheerder van die organisatie kan in uitzonderlijke gevallen ook bij de antwoorden, bijvoorbeeld als deze collega vertrekt.', ['name' => current_org()['name']])) : '' ?></p>
     </div>
     <?php if ($encrypted): ?></fieldset><?php endif ?>
   </form>

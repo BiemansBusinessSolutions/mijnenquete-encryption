@@ -13,12 +13,14 @@ function keyring(array $user): array
     $b = row('SELECT backup_public, backup_wrapped FROM users WHERE id = ?', [$user['id']]);
     return [
         'user' => (int)$user['id'], 'salt' => user_salt($user), 'v' => (int)$user['pw_v'],
-        'keys' => array_map(fn($k) => ['id' => $k['id'], 'public' => $k['public'], 'salt' => $k['salt'], 'wrap' => $k['wrap'], 'backup' => $k['backup']],
+        'keys' => array_map(fn($k) => ['id' => $k['id'], 'public' => $k['public'], 'salt' => $k['salt'], 'wrap' => $k['wrap'], 'backup' => $k['backup']]
+            + ((int)$user['org_id'] === 0 ? [] : ['orgBackup' => $k['orgBackup'], 'restore' => $k['restore'], 'inherited' => $k['inherited']]),
             e2e_keys((int)$user['id'])),
         'backupPublic' => $b['backup_public'] ?? null,
         'backupWrapped' => isset($b['backup_wrapped']) ? e2e_unstore($b['backup_wrapped'], (int)$user['id']) : null,
         'csrf' => csrf_token(),
-    ];
+    ] + ((int)$user['org_id'] === 0 ? [] : ['orgPublic' => org_recovery_public($user)])
+      + ((int)$user['pw_v'] === PW_NONE ? ['unlocks' => user_unlocks((int)$user['id'])] : []);
 }
 
 /**
@@ -37,9 +39,11 @@ function page_account_key_create(): never
         if (!password_ok($user, 'current_password')) json_out(['error' => 'password'], 403);
         $user = user_by('id', (int)$user['id']);
     }
-    if ((int)$user['pw_v'] !== 1) json_out(['error' => 'password'], 403);
+    if (!in_array((int)$user['pw_v'], [1, PW_NONE], true)) json_out(['error' => 'password'], 403);
     $salt = user_salt($user);
-    if (val('SELECT 1 FROM user_keys WHERE user_id = ? AND wrap_salt = ? LIMIT 1', [$user['id'], $salt])) json_out(['error' => 'exists'], 409);
+    // Without a password: only once the account key has a way in, or this key could never be opened again.
+    if ((int)$user['pw_v'] === PW_NONE && !val('SELECT 1 FROM user_unlocks WHERE user_id = ? AND ak = ?', [$user['id'], $salt])) json_out(['error' => 'passkey'], 403);
+    if (val('SELECT 1 FROM user_keys WHERE user_id = ? AND wrap_salt = ? AND inherited = 0 LIMIT 1', [$user['id'], $salt])) json_out(['error' => 'exists'], 409);
     $public = e2e_valid_public_key(post('public', 300));
     $wrap = e2e_valid_wrapped(post('wrap', E2E_MAX_WRAPPED), 'wrap');
     $hasBackup = val('SELECT backup_public FROM users WHERE id = ?', [$user['id']]) !== null;
@@ -70,6 +74,7 @@ function page_account_backup(): never
 {
     only_post('/account#back-up');
     $user = require_user();
+    if ((int)$user['pw_v'] === PW_NONE) redirect('/account/sleutel'); // those have a recovery code
     confirm_password($user, '/account#back-up');
     $public = e2e_valid_public_key(post('backup_public', 300));
     $wrapped = e2e_valid_wrapped(post('backup_wrapped', E2E_MAX_WRAPPED), 'code');

@@ -174,6 +174,59 @@
   const backupSeal = (backupPublic, publicKeyB64, pkcs8) => sealBytes(backupPublic, BACKUP_INFO, 'mijnenquete-key-v1:' + publicKeyB64, pkcs8);
   const backupOpen = (backupPrivate, publicKeyB64, sealed) => openBytes(backupPrivate, BACKUP_INFO, 'mijnenquete-key-v1:' + publicKeyB64, sealed);
 
+  /* --- An account key instead of a password (src/passkeys.php) ---------------
+   * 32 random bytes that lock the owner's keys as the unlock key from a password does. Kept at the server
+   * locked by a passkey's secret or a recovery code; sealed for a new device by one that is open. */
+
+  const PASSKEY_INFO = enc.encode('mijnenquete-passkey-v1');
+  const UNLOCK_CODE_INFO = enc.encode('mijnenquete-unlock-code-v1');
+  const DEVICE_INFO = 'mijnenquete-device-v1';
+  const RESTORE_INFO = 'mijnenquete-restore-v1';
+  const akAad = (ak) => enc.encode('mijnenquete-ak-v1:' + ak);
+  /** What a passkey makes its secret from: different per account key, so an old secret opens nothing new. */
+  const prfInput = (ak) => enc.encode('mijnenquete-prf-v1:' + ak);
+
+  const newAccountKey = () => random(32);
+  /** The account key as pages use it: it locks and opens keys, and cannot be read out again. */
+  const usableAccountKey = (raw) => subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+
+  async function lockAk(ak, key, raw, extra = {}) {
+    const iv = random(12);
+    const ct = await subtle.encrypt({ name: 'AES-GCM', iv, additionalData: akAad(ak) }, key, raw);
+    return JSON.stringify({ v: 1, iv: b64(iv), ct: b64(ct), ...extra });
+  }
+  async function openAk(ak, key, w) {
+    return new Uint8Array(await subtle.decrypt({ name: 'AES-GCM', iv: unb64(w.iv), additionalData: akAad(ak) }, key, unb64(w.ct)));
+  }
+  const lockAkWithPrf = async (ak, secret, raw) => lockAk(ak, await hkdfKey(secret, EMPTY, PASSKEY_INFO, ['encrypt']), raw);
+  const openAkWithPrf = async (ak, secret, wrap) => openAk(ak, await hkdfKey(secret, EMPTY, PASSKEY_INFO, ['decrypt']), JSON.parse(wrap));
+
+  async function lockAkWithCode(ak, raw) {
+    const code = random(20), salt = random(16);
+    const wrap = await lockAk(ak, await hkdfKey(code, salt, UNLOCK_CODE_INFO, ['encrypt']), raw, { salt: b64(salt) });
+    return { code: codeText(code), wrap };
+  }
+  async function openAkWithCode(ak, text, wrap) {
+    const code = codeBytes(text);
+    if (!code) throw new Error('not a code');
+    const w = JSON.parse(wrap);
+    return openAk(ak, await hkdfKey(code, unb64(w.salt), UNLOCK_CODE_INFO, ['decrypt']), w);
+  }
+
+  /** Eight letters and digits that belong to a public key, to compare on two screens. Slow on purpose: nobody can try keys until one gives the same code. */
+  async function shortCode(publicKeyB64) {
+    const base = await subtle.importKey('raw', enc.encode(publicKeyB64), 'PBKDF2', false, ['deriveBits']);
+    const bits = await subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode('mijnenquete-code-v1'), iterations: 300000 }, base, 40);
+    return codeText(new Uint8Array(bits));
+  }
+  const sameCode = (typed, code) => String(typed).toUpperCase().replace(/0/g, 'O').replace(/1/g, 'I').replace(/8/g, 'B').replace(/[^A-Z2-7]/g, '') === code.replace('-', '');
+
+  const sealForDevice = (publicKeyB64, ak, raw) => sealBytes(publicKeyB64, DEVICE_INFO, 'mijnenquete-ak-v1:' + ak, raw);
+  const openFromDevice = (privateKey, ak, sealed) => openBytes(privateKey, DEVICE_INFO, 'mijnenquete-ak-v1:' + ak, sealed);
+  /** A private key given back by the organisation, sealed for the person's own newer key (src/org_recovery.php). */
+  const restoreSeal = (toPublic, publicKeyB64, pkcs8) => sealBytes(toPublic, RESTORE_INFO, 'mijnenquete-key-v1:' + publicKeyB64, pkcs8);
+  const restoreOpen = (privateKey, publicKeyB64, sealed) => openBytes(privateKey, RESTORE_INFO, 'mijnenquete-key-v1:' + publicKeyB64, sealed);
+
   /* --- Unlock keys on this device -------------------------------------------
    * Kept in IndexedDB as non-extractable CryptoKeys, by the salt of the password they come from: pages can
    * use them, nobody can read them out. 'p' is one from a sign-in that is not confirmed yet, 'w' one that
@@ -238,5 +291,7 @@
     supported: !!subtle && typeof indexedDB !== 'undefined',
     newSalt, derive, seal, open, fingerprint, createKeyPair, wrapKey, unwrapKey, usable,
     createBackup, openBackup, backupSeal, backupOpen, codeBytes, store, remove, recall, forgetAll,
+    prfInput, newAccountKey, usableAccountKey, lockAkWithPrf, openAkWithPrf, lockAkWithCode, openAkWithCode, shortCode, sameCode,
+    sealForDevice, openFromDevice, restoreSeal, restoreOpen, b64, unb64,
   };
 })();

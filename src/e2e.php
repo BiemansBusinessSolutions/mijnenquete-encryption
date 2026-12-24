@@ -49,9 +49,11 @@ function e2e_aad(int $surveyId): string
 function e2e_keys(int $userId): array
 {
     $out = [];
-    foreach (rows('SELECT id, public_key, wrap, wrap_salt, backup, created_at FROM user_keys WHERE user_id = ? ORDER BY id', [$userId]) as $k) {
+    foreach (rows('SELECT id, public_key, wrap, wrap_salt, backup, created_at, org_backup IS NOT NULL AS org_backup, restore, inherited FROM user_keys WHERE user_id = ? ORDER BY id', [$userId]) as $k) {
         $out[] = ['id' => (int)$k['id'], 'public' => $k['public_key'], 'salt' => $k['wrap_salt'], 'created' => (int)$k['created_at'],
-            'wrap' => e2e_unstore($k['wrap'], $userId), 'backup' => $k['backup'] === null ? null : e2e_unstore($k['backup'], $userId)];
+            'wrap' => e2e_unstore($k['wrap'], $userId), 'backup' => $k['backup'] === null ? null : e2e_unstore($k['backup'], $userId),
+            // Only at an organisation with a recovery key (src/org_recovery.php).
+            'orgBackup' => (int)$k['org_backup'] === 1, 'restore' => $k['restore'] === null ? null : e2e_unstore($k['restore'], $userId), 'inherited' => (int)$k['inherited'] === 1];
     }
     return $out;
 }
@@ -61,7 +63,7 @@ function e2e_current_key(int $userId): ?array
 {
     static $cache = [];
     if (!array_key_exists($userId, $cache)) {
-        $k = row('SELECT id, public_key FROM user_keys WHERE user_id = ? ORDER BY id DESC LIMIT 1', [$userId]);
+        $k = row('SELECT id, public_key FROM user_keys WHERE user_id = ? AND inherited = 0 ORDER BY id DESC LIMIT 1', [$userId]);
         $cache[$userId] = $k ? ['id' => (int)$k['id'], 'public' => $k['public_key']] : null;
     }
     return $cache[$userId];
@@ -178,7 +180,7 @@ function e2e_relock(int $userId, array $wraps, string $toSalt, ?string $fromSalt
 {
     $n = 0;
     foreach ($wraps as $id => $wrap) {
-        $n += q('UPDATE user_keys SET wrap = ?, wrap_salt = ? WHERE id = ? AND user_id = ? AND ' . ($fromSalt === null ? 'wrap_salt <> ?' : 'wrap_salt = ?'),
+        $n += q('UPDATE user_keys SET wrap = ?, wrap_salt = ?, restore = NULL WHERE id = ? AND user_id = ? AND ' . ($fromSalt === null ? 'wrap_salt <> ?' : 'wrap_salt = ?'),
             [e2e_store($wrap, $userId), $toSalt, $id, $userId, $fromSalt ?? $toSalt])->rowCount();
     }
     return $n;

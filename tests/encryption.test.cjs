@@ -40,3 +40,40 @@ test('password and backup recovery open the same private key without sending unl
   const backupPrivate = await E.openBackup(backup.code, backup.publicKey, backup.wrapped);
   assert.deepEqual(await E.backupOpen(backupPrivate, pair.publicKey, sealed), pair.pkcs8);
 });
+
+test('an account key opens with its own passkey secret or code, and with nothing else', async () => {
+  const E = cryptoInBrowser();
+  const ak = '00112233445566778899aabbccddeeff';
+  const raw = E.newAccountKey();
+  const secret = webcrypto.getRandomValues(new Uint8Array(32));
+  const wrap = await E.lockAkWithPrf(ak, secret, raw);
+  assert.deepEqual([...(await E.openAkWithPrf(ak, secret, wrap))], [...raw]);
+  await assert.rejects(E.openAkWithPrf(ak, webcrypto.getRandomValues(new Uint8Array(32)), wrap));
+  await assert.rejects(E.openAkWithPrf('ff'.repeat(16), secret, wrap), 'tied to its name');
+  const made = await E.lockAkWithCode(ak, raw);
+  assert.deepEqual([...(await E.openAkWithCode(ak, made.code.toLowerCase().replace(/-/g, ' '), made.wrap))], [...raw]);
+  await assert.rejects(E.openAkWithCode(ak, (await E.lockAkWithCode(ak, raw)).code, made.wrap));
+  assert.equal((await E.usableAccountKey(raw)).extractable, false);
+  assert.notDeepEqual([...E.prfInput(ak)], [...E.prfInput('ff'.repeat(16))]);
+});
+
+test('an account key reaches the device whose code was compared, and a restored key only its owner', async () => {
+  const E = cryptoInBrowser();
+  const raw = E.newAccountKey();
+  const device = await E.createKeyPair();
+  const other = await E.createKeyPair();
+  const code = await E.shortCode(device.publicKey);
+  assert.match(code, /^[A-Z2-7]{4}-[A-Z2-7]{4}$/);
+  assert.equal(E.sameCode(code.toLowerCase().replace('-', ' '), code), true);
+  assert.equal(E.sameCode(await E.shortCode(other.publicKey), code), false);
+  assert.equal(E.sameCode('', code), false);
+  const sealed = await E.sealForDevice(device.publicKey, 'ak', raw);
+  assert.deepEqual([...(await E.openFromDevice(await E.usable(device.pkcs8), 'ak', sealed))], [...raw]);
+  await assert.rejects(E.openFromDevice(await E.usable(other.pkcs8), 'ak', sealed));
+  await assert.rejects(E.openFromDevice(await E.usable(device.pkcs8), 'ak2', sealed));
+  const old = await E.createKeyPair();
+  const back = await E.restoreSeal(device.publicKey, old.publicKey, old.pkcs8);
+  assert.deepEqual([...(await E.restoreOpen(await E.usable(device.pkcs8), old.publicKey, back))], [...old.pkcs8]);
+  await assert.rejects(E.restoreOpen(await E.usable(device.pkcs8), other.publicKey, back));
+  await assert.rejects(E.openFromDevice(await E.usable(device.pkcs8), 'ak', back), 'one kind of seal does not pass for another');
+});

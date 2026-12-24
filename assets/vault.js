@@ -77,6 +77,10 @@
 
   /** Keys the current password opens, and keys still locked with an earlier one. */
   const current = () => ring.keys.filter((k) => k.salt === ring.salt && k.wrap);
+  /** The account's own ones: not a closed colleague's, which came with answers that were handed over. */
+  const own = () => current().filter((k) => !k.inherited);
+  /** An account without a password: a passkey or recovery code opens it (passkey.js). */
+  const keyless = ring.v === 2;
   const locked = () => ring.keys.filter((k) => k.salt !== ring.salt);
 
   async function post(url, fields) {
@@ -114,8 +118,8 @@
   }
 
   function keyChanged() {
-    $$('[data-vault-nokey]').forEach((n) => { n.hidden = current().length > 0; });
-    $$('[data-vault-haskey]').forEach((n) => { n.hidden = current().length === 0; });
+    $$('[data-vault-nokey]').forEach((n) => { n.hidden = own().length > 0; });
+    $$('[data-vault-haskey]').forEach((n) => { n.hidden = own().length === 0; });
     $$('[data-vault-locked]').forEach((n) => { n.hidden = locked().length === 0; });
   }
 
@@ -125,7 +129,7 @@
     const fields = Object.assign({ public: publicKey, wrap: await E.wrapKey(unlock, publicKey, pkcs8) }, extra);
     if (ring.backupPublic) fields.backup = await E.backupSeal(ring.backupPublic, publicKey, pkcs8);
     const r = await post('/account/sleutels', fields);
-    ring.v = 1;
+    if (!keyless) ring.v = 1;
     ring.keys.push({ id: r.id, public: publicKey, salt: ring.salt, wrap: fields.wrap, backup: fields.backup || null });
     keyChanged();
   }
@@ -152,6 +156,29 @@
     return relock(opened, unlock);
   }
 
+  /** Locked keys that the organisation gave back, sealed for a key that opens now. */
+  async function relockRestored(unlock) {
+    const waiting = locked().filter((k) => k.restore);
+    if (!waiting.length) return;
+    const mine = [...(await privateKeys(unlock)).values()];
+    const opened = {};
+    for (const k of waiting) {
+      for (const key of mine) {
+        try { opened[k.id] = await E.restoreOpen(key, k.public, k.restore); break; } catch { /* sealed for another key */ }
+      }
+    }
+    await relock(opened, unlock);
+  }
+
+  /** The keys sealed for the organisation's recovery key, those that are not yet. */
+  async function sealForOrg(unlock) {
+    const seals = {};
+    for (const k of own().filter((x) => !x.orgBackup)) seals[k.id] = await E.backupSeal(ring.orgPublic, k.public, await E.unwrapKey(unlock, k.public, k.wrap));
+    if (!Object.keys(seals).length) return;
+    await post('/account/sleutels/organisatie', { for: ring.orgPublic, seals: JSON.stringify(seals) });
+    for (const k of ring.keys) if (seals[k.id]) k.orgBackup = true;
+  }
+
   /** Locked keys opened with an earlier password or the backup code. Throws Error('wrong') when neither fits. */
   async function relockWith(secret, unlock) {
     const opened = {};
@@ -164,7 +191,7 @@
       } catch { /* not the backup code: perhaps a password */ }
     }
     if (!Object.keys(opened).length) {
-      for (const salt of new Set(locked().map((k) => k.salt))) {
+      for (const salt of new Set(locked().map((k) => k.salt).filter(Boolean))) {
         const { unlock: old } = await E.derive(secret, salt);
         for (const k of locked().filter((x) => x.salt === salt)) {
           try { opened[k.id] = await E.unwrapKey(old, k.public, k.wrap); } catch { /* another password */ }
@@ -225,8 +252,35 @@
     });
   }
 
+  /** The same for an account without a password: one button for the passkey; the other ways are on /account/sleutel. */
+  function askPasskey() {
+    const panel = $('[data-vault-unlock]');
+    if (!panel || !globalThis.MijnPasskey) return new Promise(() => {});
+    const button = $('[data-passkey-open]', panel);
+    const error = $('[data-vault-unlock-error]', panel);
+    panel.hidden = false;
+    return new Promise((resolve) => {
+      button.addEventListener('click', async () => {
+        showError(error, '');
+        busy(button, T('Ontgrendelen…'));
+        try {
+          const unlock = await E.usableAccountKey(await globalThis.MijnPasskey.open(ring.salt));
+          if (!(await opens(unlock))) throw new Error('wrong');
+          await E.store('w', ring.salt, unlock);
+          unlockCache = unlock;
+          panel.hidden = true;
+          resolve(unlock);
+        } catch {
+          showError(error, T('Dat lukte niet. Probeer het opnieuw, of kies een andere manier.'));
+        } finally {
+          busy(button, null);
+        }
+      });
+    });
+  }
+
   async function getUnlock() {
-    return (await unlockKey()) || askPassword();
+    return (await unlockKey()) || (keyless ? askPasskey() : askPassword());
   }
 
   /** The form for opening keys locked with an earlier password, wherever the page has one. */
@@ -234,6 +288,7 @@
     const panel = $('[data-vault-restore]');
     if (!panel || !locked().length) return;
     panel.hidden = false;
+    if (keyless) return; // opened on /account/sleutel
     const form = $('form', panel);
     const input = $('input', form);
     const error = $('[data-vault-restore-error]', panel);
@@ -430,12 +485,16 @@
 
   async function start() {
     const unlock = await unlockKey();
-    if (unlock && ring.v === 1) {
+    if (unlock && (ring.v === 1 || keyless)) {
       if (locked().length) { try { await relockFromDevice(unlock); } catch { /* asked for on the account page */ } }
-      if (!current().length) { try { await createKey(unlock); } catch { /* tried again on the next page */ } }
+      if (!own().length) { try { await createKey(unlock); } catch { /* tried again on the next page */ } }
+      if (locked().length) { try { await relockRestored(unlock); } catch { /* tried again on the next page */ } }
+      if (ring.orgPublic) { try { await sealForOrg(unlock); } catch { /* tried again on the next page */ } }
     }
     keyChanged();
-    if (!current().length && !unlock && $('[data-vault-unlock][data-vault-ask]')) askPassword();
+    // To read out to the owner who recovers an older key (src/org_recovery.php).
+    for (const mark of $$('[data-key-my-code]')) if (own().length) mark.textContent = await E.shortCode(own().pop().public);
+    if (!keyless && !own().length && !unlock && $('[data-vault-unlock][data-vault-ask]')) askPassword();
   }
 
   if (!unsupported) {
@@ -454,6 +513,15 @@
     $$('[data-vault-browser]').forEach((n) => { n.textContent = T(BROWSER); n.hidden = false; });
   }
   const started = unsupported ? Promise.resolve() : start();
+  /** For the page that downloads them (api-keys.js): the private keys this account opens now, as bytes. */
+  async function exportKeys() {
+    const unlock = await getUnlock();
+    const out = [];
+    for (const k of current()) try { out.push({ public: k.public, pkcs8: await E.unwrapKey(unlock, k.public, k.wrap) }); } catch { /* damaged */ }
+    return out;
+  }
+
+  globalThis.MijnVault = { ready: started, start, privateKeys: exportKeys };
   if (!$('[data-vault-results]')) {
     started.then(() => restoreForm());
     return;
